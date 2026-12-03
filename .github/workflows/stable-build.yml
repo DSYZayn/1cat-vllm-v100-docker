@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Stable 1Cat-vLLM release tag (e.g. v1.2.2). Leave empty for latest.'
+        description: 'Stable 1Cat-vLLM release tag (e.g. v1.5.5 or v1.5.5b). Leave empty for latest.'
         required: false
         type: string
 
@@ -56,8 +56,10 @@ jobs:
           latest_tag="$(jq -r '.tag_name' <<< "${latest_json}")"
           version_tag="${VERSION_INPUT:-${latest_tag}}"
 
-          if [[ ! "${version_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Stable release tag is not a semantic version: ${version_tag}" >&2
+          # Upstream stable releases can include a letter suffix (e.g. v1.5.5b).
+          # Preserve it in release lookups and image tags instead of requiring SemVer.
+          if [[ ! "${version_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z]*$ ]]; then
+            echo "Unsupported stable release tag (expected vX.Y.Z with an optional letter suffix): ${version_tag}" >&2
             exit 1
           fi
 
