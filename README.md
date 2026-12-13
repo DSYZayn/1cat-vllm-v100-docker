@@ -34,16 +34,18 @@ updated by a build using the newest stable wheel from `1CatAI/1Cat-vLLM`.
 |---------|----------|--------|
 | `Build Stable Docker Image` schedule | 03:00 UTC+8 every day | Check the newest stable wheel from `1CatAI/1Cat-vLLM` and build the stable image when needed. |
 | `Build Rolling Docker Image` hook | After `DSYZayn/1Cat-vLLM` publishes a rolling wheel | Build the matching rolling image and create its daily release. |
-| `Build Rolling Docker Image` schedule | Every hour at minute 17 | Starting October 5, 2026 (UTC+8), discover today's completed wheel and build its image if no completed daily image release exists. Historical dates are not backfilled. |
+| `Build Rolling Docker Image` schedule | Every hour at minute 17 UTC | Starting October 5, 2026 (Asia/Shanghai), check today's completed wheel and build the newest unbuilt wheel on or before today if no completed daily image release exists. |
 | Manual | On demand | Run either workflow independently. Stable accepts a release `version`; rolling accepts a rolling `release_tag`. |
 
 A new stable release published before the daily run will be available after
 that run. Rolling images are discovered by the hourly check, with the source
 repository's publish hook providing an optional earlier trigger. Both automatic
-paths only accept the current UTC+8 date, skip incomplete uploads, and skip
-images with an existing completed daily release. A late wheel is picked up by
-a subsequent check that day. Each successful build is retained as a daily
-release. Rolling images are never aliased to `latest`.
+paths use the `Asia/Shanghai` calendar date, skip incomplete uploads, and skip
+images with an existing completed daily release. If today's wheel is not yet
+available, the scheduled check builds the newest unbuilt wheel on or before
+today so a delayed scheduler run after midnight does not lose the previous
+day's wheel. Each successful build is retained as a daily release. Rolling
+images are never aliased to `latest`.
 
 The optional publish hook uses the source repository's
 `DOCKER_REPOSITORY_DISPATCH_TOKEN` secret. If it is absent or invalid, Wheel

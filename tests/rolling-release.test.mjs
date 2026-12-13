@@ -21,6 +21,7 @@ function setup(releases, published = null, overrides = {}) {
     calls,
     options: {
       wheelRepository, imageRepository, eventName: 'schedule', today,
+      startDate: '20261001',
       api: async path => {
         calls.push(path);
         if (path.startsWith(`repos/${imageRepository}/`)) return published;
@@ -37,21 +38,38 @@ test('uses the Beijing date at the UTC day boundary', () => {
   assert.equal(shanghaiDate(new Date('2026-10-04T16:00:00Z')), today);
 });
 test('does not build anything before October 5', async () => {
-  const { options, calls } = setup([release('20261004')], null, { today: '20261004' });
+  const { options, calls } = setup([release('20261004')], null, {
+    today: '20261004', startDate: '20261005',
+  });
   assert.equal((await resolveRollingRelease(options)).should_build, 'false');
   assert.deepEqual(calls, []);
 });
-test('builds tomorrow\'s package without a dispatch event or token', async () => {
+test('builds today\'s package without a dispatch event or token', async () => {
   const { options } = setup([release()]);
   const result = await resolveRollingRelease(options);
   assert.equal(result.should_build, 'true');
   assert.equal(result.image_tag, 'v1.5.1-20261005');
   assert.equal(result.wheel_version, '1.5.1.post20261005');
   assert.equal(result.source_sha, 'a'.repeat(40));
+  assert.equal(result.query_date, today);
+  assert.equal(result.wheel_date, today);
+  assert.equal(result.today_wheel_exists, 'true');
 });
-test('never backfills older dates or selects a future release', async () => {
+test('builds the newest unbuilt wheel on or before today but never a future release', async () => {
   const { options } = setup([release('20261004'), release('20261006')]);
-  assert.equal((await resolveRollingRelease(options)).should_build, 'false');
+  const result = await resolveRollingRelease(options);
+  assert.equal(result.should_build, 'true');
+  assert.equal(result.image_tag, 'v1.5.1-20261004');
+  assert.equal(result.today_wheel_exists, 'false');
+});
+test('reports a missing today wheel in the check result', async () => {
+  const { options } = setup([release('20261004')]);
+  const result = await resolveRollingRelease(options);
+  assert.equal(result.should_build, 'true');
+  assert.equal(result.query_date, today);
+  assert.equal(result.wheel_date, '20261004');
+  assert.equal(result.today_wheel_exists, 'false');
+  assert.match(result.reason, /Today's wheel 20261005 is not uploaded yet/);
 });
 test('ignores a recently updated alias retaining an old wheel', async () => {
   const alias = { ...release('20260924'), tag_name: 'v1.5.1-native-rolling' };
@@ -91,6 +109,21 @@ test('ignores an old dispatch without even fetching its release', async () => {
   assert.equal((await resolveRollingRelease(options)).should_build, 'false');
   assert.deepEqual(calls, []);
 });
+test('accepts yesterday\'s dispatch after a Shanghai midnight boundary', async () => {
+  const { options } = setup([release('20261004')], null, {
+    eventName: 'repository_dispatch', requestedTag: release('20261004').tag_name,
+  });
+  const result = await resolveRollingRelease(options);
+  assert.equal(result.should_build, 'true');
+  assert.equal(result.image_tag, 'v1.5.1-20261004');
+  assert.equal(result.today_wheel_exists, 'false');
+});
+test('rejects a future automatic dispatch', async () => {
+  const { options } = setup([release('20261006')], null, {
+    eventName: 'repository_dispatch', requestedTag: release('20261006').tag_name,
+  });
+  assert.equal((await resolveRollingRelease(options)).should_build, 'false');
+});
 test('paginates instead of assuming the first 100 releases contain today', async () => {
   const { options } = setup([]);
   options.api = async path => {
@@ -115,6 +148,14 @@ test('keeps explicit manual release selection and rejects invalid tags', async (
   });
   assert.equal((await resolveRollingRelease(options)).should_build, 'true');
   await assert.rejects(resolveRollingRelease({ ...options, requestedTag: '../invalid' }), /Invalid/);
+});
+test('manual discovery without a tag selects the newest wheel on or before today', async () => {
+  const { options } = setup([release('20261004'), release('20261006')], null, {
+    eventName: 'workflow_dispatch',
+  });
+  const result = await resolveRollingRelease(options);
+  assert.equal(result.should_build, 'true');
+  assert.equal(result.image_tag, 'v1.5.1-20261004');
 });
 test('HTTP adapter only treats 404 as absent; 401 and 500 are failures', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 404 }));
