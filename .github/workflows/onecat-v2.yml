@@ -1,0 +1,112 @@
+name: OneCat V2 Docker image
+
+on:
+  repository_dispatch:
+    types: [onecat-v2-published]
+  schedule:
+    - cron: '47 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Dockerfile.v2]
+
+concurrency:
+  group: onecat-v2-image
+  cancel-in-progress: false
+
+permissions:
+  packages: write
+  contents: write
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARCHIVE_REPO: DSYZayn/1Cat-vLLM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find newest complete native archive
+        id: package
+        run: node .github/scripts/select-engine.mjs v2
+      - uses: docker/login-action@v3
+        if: steps.package.outputs.tag != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Check published image and release
+        id: check
+        if: steps.package.outputs.tag != ''
+        env:
+          DIGEST: ${{ steps.package.outputs.digest }}
+          VERSION: ${{ steps.package.outputs.version }}
+          SOURCE_SHA: ${{ steps.package.outputs.source }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          key=$(git hash-object Dockerfile.v2)
+          tag="v${VERSION}-${SOURCE_SHA:0:12}-${DIGEST:0:12}-${key:0:8}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          if docker manifest inspect "$image:$tag" >/dev/null 2>manifest.err; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            if gh release view "$tag" >/dev/null 2>&1 && \
+              docker manifest inspect "$image:v2-nightly" >/dev/null 2>&1; then
+              echo "Already published $image:$tag" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          elif ! grep -Eqi 'manifest unknown|no such manifest|not found|404' manifest.err; then
+            cat manifest.err >&2
+            exit 1
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: Verify package, build and smoke-test the image without a GPU
+        if: steps.check.outputs.publish == 'true' && steps.check.outputs.exists != 'true'
+        env:
+          PACKAGE_TAG: ${{ steps.package.outputs.tag }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+          DIGEST: ${{ steps.package.outputs.digest }}
+          VERSION: ${{ steps.package.outputs.version }}
+          SOURCE_SHA: ${{ steps.package.outputs.source }}
+        run: |
+          set -euo pipefail
+          gh release download "$PACKAGE_TAG" --repo "$ARCHIVE_REPO" \
+            -p "$ARCHIVE" -p "$ARCHIVE.sha256"
+          printf '%s  %s\n' "$DIGEST" "$ARCHIVE" | cmp - "$ARCHIVE.sha256"
+          sha256sum -c "$ARCHIVE.sha256"
+          mkdir bundle
+          tar --no-same-owner --strip-components=1 -xzf "$ARCHIVE" -C bundle
+          docker build -f Dockerfile.v2 --build-arg "SOURCE_SHA=$SOURCE_SHA" \
+            --build-arg "ONECAT_VERSION=$VERSION" -t "$IMAGE:$TAG" bundle
+          docker run --rm "$IMAGE:$TAG" --version | grep -Fx "onecat $VERSION"
+          docker run --rm "$IMAGE:$TAG" serve --help >/dev/null
+          docker push "$IMAGE:$TAG"
+      - name: Publish nightly alias and Docker prerelease
+        if: steps.check.outputs.publish == 'true'
+        env:
+          PACKAGE_TAG: ${{ steps.package.outputs.tag }}
+          SOURCE_SHA: ${{ steps.package.outputs.source }}
+          EXISTS: ${{ steps.check.outputs.exists }}
+        run: |
+          set -euo pipefail
+          if [[ "$EXISTS" == true ]]; then docker pull "$IMAGE:$TAG"; fi
+          docker tag "$IMAGE:$TAG" "$IMAGE:v2-nightly"
+          docker push "$IMAGE:v2-nightly"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            cat > notes.md <<EOF
+          Pull \`$IMAGE:$TAG\` for this V2 build, or \`$IMAGE:v2-nightly\` for the rolling version.
+
+          [Engine source](https://github.com/1CatAI/1Cat-vLLM/tree/$SOURCE_SHA)
+          · [Verified thin archive](https://github.com/$ARCHIVE_REPO/releases/tag/$PACKAGE_TAG)
+
+          CLI startup checked without GPU. V100 inference has not been verified.
+          EOF
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+              --title "OneCat V2 image $TAG" --notes-file notes.md
+          fi
+          echo "Published $IMAGE:$TAG and $IMAGE:v2-nightly" >> "$GITHUB_STEP_SUMMARY"

@@ -34,6 +34,9 @@ jobs:
       wheel_url: ${{ steps.metadata.outputs.wheel_url }}
       is_latest: ${{ steps.metadata.outputs.is_latest }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Log in to Container Registry
         uses: docker/login-action@v3
         with:
@@ -52,14 +55,14 @@ jobs:
           image_lower="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
           image="${REGISTRY}/${image_lower}"
 
-          latest_json="$(gh api "repos/${STABLE_WHEEL_REPOSITORY}/releases/latest")"
+          latest_json="$(node .github/scripts/select-engine.mjs v1)"
           latest_tag="$(jq -r '.tag_name' <<< "${latest_json}")"
           version_tag="${VERSION_INPUT:-${latest_tag}}"
 
           # Upstream stable releases can include a letter suffix (e.g. v1.5.5b).
           # Preserve it in release lookups and image tags instead of requiring SemVer.
-          if [[ ! "${version_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z]*$ ]]; then
-            echo "Unsupported stable release tag (expected vX.Y.Z with an optional letter suffix): ${version_tag}" >&2
+          if [[ ! "${version_tag}" =~ ^v1\.[0-9]+\.[0-9]+[a-zA-Z]*$ ]]; then
+            echo "Expected a stable V1 tag with an optional letter suffix: ${version_tag}" >&2
             exit 1
           fi
 

@@ -1,15 +1,39 @@
 # 1Cat-vLLM V100 Docker Image
 
 Auto-built Docker image of [1Cat-vLLM](https://github.com/1CatAI/1Cat-vLLM) for
-NVIDIA Tesla V100 (Volta, SM70) with CUDA 12.8.1.
+NVIDIA Tesla V100 (Volta, SM70) with CUDA 12.8.
+
+## V2 native preview
+
+`v2-nightly` runs the Rust `onecat` executable. The `latest` tag remains on
+the Python V1 line. V2 uses port 18000 and accepts `onecat` subcommands.
+
+```sh
+docker run --rm --gpus all ghcr.io/dsyzayn/1cat-vllm-v100-docker:v2-nightly doctor
+docker run --rm --gpus all -p 8000:18000 \
+  -v /path/to/model:/models/model:ro \
+  -v onecat-cache:/home/onecat/.cache/1cat/packs \
+  ghcr.io/dsyzayn/1cat-vllm-v100-docker:v2-nightly \
+  serve --model /models/model --host 0.0.0.0 --port 18000
+```
+
+Use a model directory readable by UID 10001. Each V2 image prerelease
+includes a version tag tied to the engine commit, archive digest and Dockerfile.
+Use that tag for repeatable deployments. The workflow verifies the thin
+archive and checks CLI startup on GitHub-hosted runners. Test model loading
+and inference on a V100 before moving production traffic.
+
+New archives trigger the image workflow directly. A two-hour schedule also
+checks for missed notifications. Changes to `Dockerfile.v2` can rebuild the
+image from the existing archive without recompiling the engine.
 
 Upstream vLLM does **not** support V100 (requires SM75+). 1Cat-vLLM patches
 vLLM with SM70 Marlin kernels, FlashAttention-V100, and TurboMind kernels
 to serve Qwen3.x-class AWQ/FP8 models on Volta GPUs.
 
-## What This Repo Builds
+## V1 wheel images
 
-A Docker image that installs the latest 1Cat-vLLM Python wheel on top of
+A Docker image that installs the latest compatible V1 Python wheel on top of
 `nvidia/cuda:12.8.1-runtime-ubuntu24.04`. The wheel bundles all SM70 CUDA
 extensions (flash_attn_v100, paged_kv_utils, Marlin SM70) -- no source
 compilation needed during Docker build.
@@ -56,7 +80,7 @@ releases, so it does not require that cross-repository token.
 Validate rolling release selection without building or publishing anything:
 
 ```sh
-node --test tests/rolling-release.test.mjs
+node --test tests/*.test.mjs
 ```
 
 ## Image Details

@@ -1,0 +1,27 @@
+FROM nvidia/cuda:12.8.0-runtime-ubuntu22.04
+
+ARG SOURCE_SHA
+ARG ONECAT_VERSION
+LABEL org.opencontainers.image.title="OneCat V2 for Tesla V100" \
+      org.opencontainers.image.source="https://github.com/DSYZayn/1cat-vllm-v100-docker" \
+      org.opencontainers.image.revision="${SOURCE_SHA}" \
+      org.opencontainers.image.version="${ONECAT_VERSION}"
+
+RUN apt-get -o Acquire::Retries=4 update \
+ && apt-get -o Acquire::Retries=4 install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 --shell /usr/sbin/nologin onecat \
+ && install -d -o onecat -g onecat /home/onecat/.cache/1cat/packs
+
+COPY bin/onecat /usr/local/bin/onecat
+COPY lib/lib1cat_sm70.so /usr/local/lib/lib1cat_sm70.so
+COPY LICENSE NOTICE /usr/local/share/licenses/onecat/
+RUN ldconfig
+
+USER onecat
+ENV HOME=/home/onecat
+EXPOSE 18000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:18000/health || exit 1
+ENTRYPOINT ["onecat"]
+CMD ["doctor"]

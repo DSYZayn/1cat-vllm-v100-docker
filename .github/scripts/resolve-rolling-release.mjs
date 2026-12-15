@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const releasePattern = /^v(\d+\.\d+\.\d+)-(?:native-rolling|rolling)(?:-(\d{8}))?$/;
+const releasePattern = /^v(1\.\d+\.\d+)-(?:native-rolling|rolling)(?:-(\d{8}))?$/;
 const wheelPattern = /^1cat_vllm-(\d+\.\d+\.\d+)\.post(\d{8})-cp312-cp312-linux_x86_64\.whl$/;
 const defaultTimeZone = 'Asia/Shanghai';
 
