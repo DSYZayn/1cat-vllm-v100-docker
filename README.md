@@ -1,5 +1,5 @@
 # 1Cat-vLLM V100 Docker Image
-
+# **Since 1Cat-vLLM has been changed to v2(1CatRT), the basic infrastructure was discarded. From now on, I have made a new project to continue the stable and rolling version of docker images. You can find mine new here [1CatRT-docker](https://github.com/DSYZayn/1CatRT-docker)**  
 Auto-built Docker image of [1Cat-vLLM](https://github.com/1CatAI/1Cat-vLLM) for
 NVIDIA Tesla V100 (Volta, SM70) with CUDA 12.8.
 
